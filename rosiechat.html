@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RosieChat</title>
+<style>
+body{margin:0;padding:12px;background:#fff;color:#000;font:20px/1.4 Georgia,serif}
+h1{font-size:26px;margin:0 0 8px;border-bottom:3px solid #000}
+input{box-sizing:border-box;width:100%;font:20px Georgia,serif;padding:10px;margin:4px 0;border:2px solid #000;border-radius:0;background:#fff;color:#000}
+button{font:bold 18px Georgia,serif;padding:10px 14px;margin:4px 6px 4px 0;border:2px solid #000;background:#fff;color:#000}
+button.main{background:#000;color:#fff}
+.row{border-bottom:1px solid #000;padding:8px 0;word-wrap:break-word}
+small{font-size:15px}
+#note{font-weight:bold;min-height:1.4em}
+.hide{display:none}
+</style>
+</head>
+<body>
+<h1>RosieChat</h1>
+<div id="note"></div>
+
+<div id="join">
+  <input id="name" maxlength="20" placeholder="Name">
+  <input id="pin" type="password" maxlength="40" placeholder="Your PIN (4 or more characters)">
+  <button class="main" id="joinBtn">Join chat</button>
+  <button id="toAdmin">Admin</button>
+</div>
+
+<div id="chat" class="hide">
+  <div id="chats"></div>
+  <input id="who" placeholder="Usernames, separated by commas">
+  <button id="newBtn">New private chat</button>
+  <h1 id="title">Everyone</h1>
+  <div id="group" class="hide">
+    <small id="members"></small><br>
+    <button id="addBtn">Add people named above</button>
+    <button id="quitBtn">Leave chat</button>
+    <input id="rename" maxlength="40" placeholder="New chat name">
+    <button id="renameBtn">Rename</button>
+  </div>
+  <input id="text" maxlength="500" placeholder="Message">
+  <button class="main" id="sendBtn">Send</button>
+  <button id="refreshBtn">Refresh</button>
+  <button id="leaveBtn">Log out</button>
+  <div id="msgs"></div>
+</div>
+
+<div id="admin" class="hide">
+  <input id="apass" type="password" placeholder="Admin password">
+  <button class="main" id="openBtn">Open admin</button>
+  <button id="backBtn">Back</button>
+  <div id="tools" class="hide">
+    <button id="clearBtn">Delete all messages</button>
+    <h1>People</h1><div id="users"></div>
+    <h1>Messages</h1><div id="amsgs"></div>
+  </div>
+</div>
+
+<script>
+// Fill in these two (Supabase: Project Settings, API Keys)
+var URL_BASE = "https://YOUR-PROJECT.supabase.co";
+var KEY = "YOUR-PUBLISHABLE-OR-ANON-KEY";
+
+var cur = 0, quitting = false, token = "", last = "", timer = null, adminPass = "", armed = false;
+try { token = localStorage.getItem("kc_token") || ""; } catch (e) {}
+
+function $(id) { return document.getElementById(id); }
+function note(t) { $("note").textContent = t; }
+function save(t) { token = t; try { localStorage.setItem("kc_token", t); } catch (e) {} }
+
+function call(fn, args, done) {
+  var x = new XMLHttpRequest();
+  x.open("POST", URL_BASE + "/rest/v1/rpc/" + fn, true);
+  x.setRequestHeader("Content-Type", "application/json");
+  x.setRequestHeader("apikey", KEY);
+  if (KEY.indexOf("eyJ") === 0) x.setRequestHeader("Authorization", "Bearer " + KEY);
+  x.timeout = 20000;
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    var r = null;
+    try { r = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status !== 200 || !r) return note("Could not reach the server (" + x.status + "). Try Refresh.");
+    if (r.error === "session") { leave(); return note("Please join again."); }
+    if (r.error) return note(r.error);
+    done(r);
+  };
+  x.send(JSON.stringify(args));
+}
+
+function show(id) {
+  var all = ["join", "chat", "admin"];
+  for (var i = 0; i < all.length; i++) $(all[i]).className = all[i] === id ? "" : "hide";
+  clearInterval(timer);
+  note("");
+}
+
+function row(box, title, body) {
+  var d = document.createElement("div"), s = document.createElement("small"), p = document.createElement("div");
+  d.className = "row";
+  s.textContent = title;
+  p.textContent = body;
+  d.appendChild(s);
+  d.appendChild(p);
+  box.appendChild(d);
+  return d;
+}
+
+function button(parent, label, fn) {
+  var b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = fn;
+  parent.appendChild(b);
+}
+
+function when(t) {
+  var d = new Date(t * 1000), m = d.getMinutes();
+  return d.getDate() + "/" + (d.getMonth() + 1) + " " + d.getHours() + ":" + (m < 10 ? "0" : "") + m;
+}
+
+function load() {
+  var asked = cur;
+  call("kc_chat", { p_token: token, p_chat: asked }, function (r) {
+    if (asked !== cur) return; // a reply for a chat you already left
+    if (r.gone) return open(0);
+    note("");
+    var now = JSON.stringify(r);
+    if (now === last) return; // no redraw, so no e-ink flash
+    last = now;
+    $("chats").innerHTML = "";
+    $("msgs").innerHTML = "";
+    var list = [{ id: 0, name: "Everyone" }].concat(r.chats);
+    list.forEach(function (c) {
+      button($("chats"), (c.id === cur ? "> " : "") + c.name, function () { open(c.id); });
+      if (c.id === cur) {
+        $("title").textContent = c.name;
+        $("members").textContent = c.members ? "In this chat: " + c.members : "";
+      }
+    });
+    $("group").className = cur ? "" : "hide";
+    r.messages.forEach(function (m) { row($("msgs"), m.name + ", " + when(m.t), m.body); });
+  });
+}
+
+function open(id) {
+  cur = id;
+  last = "";
+  quitting = false;
+  $("text").value = "";
+  $("rename").value = "";
+  $("msgs").innerHTML = "";
+  $("group").className = "hide";
+  $("title").textContent = "Loading...";
+  load();
+}
+
+function group(action, arg) {
+  call("kc_group", { p_token: token, p_chat: cur, p_action: action, p_arg: arg }, function (r) {
+    $("who").value = "";
+    open(r.chat);
+  });
+}
+
+function enter() {
+  show("chat");
+  open(cur);
+  timer = setInterval(load, 20000);
+}
+
+function leave() {
+  save("");
+  cur = 0;
+  $("chats").innerHTML = "";
+  $("msgs").innerHTML = "";
+  show("join");
+}
+
+function admin(action, arg) {
+  call("kc_admin", { p_pass: adminPass, p_action: action, p_arg: arg || "" }, function (r) {
+    note(action === "list" ? "" : "Done.");
+    $("tools").className = "";
+    $("users").innerHTML = "";
+    $("amsgs").innerHTML = "";
+    r.users.forEach(function (u) {
+      var d = row($("users"), u.banned ? "Banned" : "Active", u.name);
+      button(d, u.banned ? "Unban" : "Ban", function () { admin(u.banned ? "unban" : "ban", String(u.id)); });
+    });
+    r.messages.forEach(function (m) {
+      var d = row($("amsgs"), m.name + ", " + when(m.t), m.body);
+      button(d, "Delete", function () { admin("delete", String(m.id)); });
+    });
+  });
+}
+
+$("joinBtn").onclick = function () {
+  note("Joining...");
+  call("kc_join", { p_name: $("name").value, p_pin: $("pin").value, p_code: "" }, function (r) {
+    save(r.token);
+    $("pin").value = "";
+    enter();
+  });
+};
+$("sendBtn").onclick = function () {
+  var t = $("text").value;
+  if (!t) return;
+  note("Sending...");
+  call("kc_send", { p_token: token, p_chat: cur, p_body: t }, function () {
+    $("text").value = "";
+    load();
+  });
+};
+$("refreshBtn").onclick = load;
+$("newBtn").onclick = function () { group("new", $("who").value); };
+$("addBtn").onclick = function () { group("add", $("who").value); };
+$("renameBtn").onclick = function () { group("rename", $("rename").value); };
+$("quitBtn").onclick = function () {
+  if (!quitting) { quitting = true; return note("Press Leave chat again to confirm."); }
+  group("leave", "");
+};
+$("leaveBtn").onclick = leave;
+$("toAdmin").onclick = function () { show("admin"); };
+$("openBtn").onclick = function () { adminPass = $("apass").value; admin("list"); };
+$("backBtn").onclick = function () {
+  adminPass = "";
+  $("apass").value = "";
+  $("tools").className = "hide";
+  if (token) enter(); else show("join");
+};
+$("clearBtn").onclick = function () {
+  if (!armed) { armed = true; return note("Press Delete all messages again to confirm."); }
+  armed = false;
+  admin("clear");
+};
+
+if (token) enter();
+</script>
+</body>
+</html>
