@@ -70,18 +70,26 @@ small{font-size:15px}
   </div>
   <div id="tools" class="hide">
     <button id="forgetBtn">Lock admin and forget password</button>
-    <h2>Autocorrect</h2>
+    <button class="wide" id="h_auto">+ Autocorrect</button>
+    <div id="s_auto" class="hide">
     <label for="word">When someone types</label><input id="word" maxlength="40">
     <label for="fix">Change it to (blank = leave as typed)</label><input id="fix" maxlength="100">
     <label for="ruleFor">Only for this account (blank = everyone)</label><input id="ruleFor" maxlength="20">
     <button class="main" id="ruleBtn">Save rule</button>
     <div id="rules"></div>
-    <h2>Accounts</h2>
+    </div>
+    <button class="wide" id="h_acc">+ Accounts</button>
+    <div id="s_acc" class="hide">
     <input id="find" placeholder="Search by name"><button id="findBtn">Search</button>
     <div id="users"></div>
-    <h2>Device, IP and network bans</h2><div id="bans"></div>
-    <h2>Everyone chat messages</h2><div id="amsgs"></div>
+    </div>
+    <button class="wide" id="h_ban">+ Device, IP and network bans</button>
+    <div id="s_ban" class="hide"><div id="bans"></div>
+    </div>
+    <button class="wide" id="h_msg">+ Everyone chat messages</button>
+    <div id="s_msg" class="hide"><div id="amsgs"></div>
     <p><button id="clearBtn">Delete all messages</button></p>
+    </div>
   </div>
 </div>
 
@@ -295,6 +303,20 @@ function rules(action, id) {
   });
 }
 $("ruleBtn").onclick = function () { rules("add"); };
+
+// one admin section open at a time
+["auto", "acc", "ban", "msg"].forEach(function (id, n, all) {
+  $("h_" + id).onclick = function () {
+    var opening = $("s_" + id).className === "hide";
+    armed = false;
+    all.forEach(function (other) {
+      var open = opening && other === id, head = $("h_" + other);
+      $("s_" + other).className = open ? "" : "hide";
+      head.className = open ? "wide on" : "wide";
+      head.textContent = (open ? "- " : "+ ") + head.textContent.slice(2);
+    });
+  };
+});
 
 $("joinBtn").onclick = function () {
   note("Joining...");
