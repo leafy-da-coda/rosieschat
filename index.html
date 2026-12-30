@@ -70,6 +70,12 @@ small{font-size:15px}
   </div>
   <div id="tools" class="hide">
     <button id="forgetBtn">Lock admin and forget password</button>
+    <h2>Autocorrect</h2>
+    <label for="word">When someone types</label><input id="word" maxlength="40">
+    <label for="fix">Change it to (blank = leave as typed)</label><input id="fix" maxlength="100">
+    <label for="ruleFor">Only for this account (blank = everyone)</label><input id="ruleFor" maxlength="20">
+    <button class="main" id="ruleBtn">Save rule</button>
+    <div id="rules"></div>
     <h2>Accounts</h2>
     <input id="find" placeholder="Search by name"><button id="findBtn">Search</button>
     <div id="users"></div>
@@ -102,7 +108,7 @@ if (!device) {
 
 function call(fn, args, done, fail) {
   var x = new XMLHttpRequest();
-  x.open("POST", URL_BASE + "/rest/v1/rpc/kc_api", true);
+  x.open("POST", URL_BASE + "/rest/v1/rpc/" + (fn === "kc_auto" ? fn : "kc_api"), true);
   x.setRequestHeader("Content-Type", "application/json");
   x.setRequestHeader("apikey", KEY);
   if (KEY.indexOf("eyJ") === 0) x.setRequestHeader("Authorization", "Bearer " + KEY);
@@ -117,7 +123,7 @@ function call(fn, args, done, fail) {
     if (r.error) return note(r.error);
     done(r);
   };
-  x.send(JSON.stringify({ p_fn: fn, p_args: args, p_device: device }));
+  x.send(JSON.stringify(fn === "kc_auto" ? args : { p_fn: fn, p_args: args, p_device: device }));
 }
 
 function show(id) {
@@ -225,6 +231,7 @@ function admin(action, arg) {
     try { localStorage.setItem("kc_admin", adminPass); } catch (e) {}
     $("amsgs").innerHTML = "";
     people = r.users;
+    if (action === "list") rules("list");
     showUsers();
     $("bans").innerHTML = "";
     r.bans.forEach(function (b) {
@@ -274,6 +281,20 @@ function showUsers() {
   if (n > 30) row($("users"), "", "Showing 30. Search to narrow the list.");
 }
 $("findBtn").onclick = showUsers;
+
+function rules(action, id) {
+  call("kc_auto", { p_pass: adminPass, p_action: action, p_word: $("word").value,
+    p_fix: $("fix").value, p_name: $("ruleFor").value, p_id: id || 0 }, function (r) {
+    if (action === "add") { $("word").value = ""; $("fix").value = ""; note("Rule saved."); }
+    $("rules").innerHTML = "";
+    r.rules.forEach(function (x) {
+      var d = row($("rules"), x.name ? "Only " + x.name : "Everyone",
+        x.word + (x.fix ? " becomes " + x.fix : " is left as typed"));
+      button(d, "Remove", function () { rules("del", x.id); });
+    });
+  });
+}
+$("ruleBtn").onclick = function () { rules("add"); };
 
 $("joinBtn").onclick = function () {
   note("Joining...");
