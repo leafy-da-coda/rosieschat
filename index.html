@@ -67,7 +67,9 @@ small{font-size:15px}
   <label for="apass">Admin password</label><input id="apass" type="password">
   <button class="main" id="openBtn">Open admin</button>
   <div id="tools" class="hide">
-    <h2>People</h2><div id="users"></div>
+    <h2>Accounts</h2>
+    <input id="find" placeholder="Search by name"><button id="findBtn">Search</button>
+    <div id="users"></div>
     <h2>Device, IP and network bans</h2><div id="bans"></div>
     <h2>Everyone chat messages</h2><div id="amsgs"></div>
     <p><button id="clearBtn">Delete all messages</button></p>
@@ -215,18 +217,9 @@ function admin(action, arg) {
   call("kc_admin", { p_pass: adminPass, p_action: action, p_arg: arg || "" }, function (r) {
     note(action === "list" ? "" : "Done.");
     $("tools").className = "";
-    $("users").innerHTML = "";
     $("amsgs").innerHTML = "";
-    r.users.forEach(function (u) {
-      var d = row($("users"), u.banned ? "Banned" : "Active", u.name);
-      button(d, u.banned ? "Unban" : "Ban", function () { admin(u.banned ? "unban" : "ban", String(u.id)); });
-    });
-    r.users.forEach(function (u, i) {
-      var d = $("users").childNodes[i];
-      [["Ban device", "bandev"], ["Ban IP", "banip"], ["Ban network", "bannet"]].forEach(function (k) {
-        button(d, k[0], function () { admin(k[1], String(u.id)); });
-      });
-    });
+    people = r.users;
+    showUsers();
     $("bans").innerHTML = "";
     r.bans.forEach(function (b) {
       var d = row($("bans"), b.kind + " ban, from " + b.name, b.kind === "device" ? "" : b.value);
@@ -238,6 +231,43 @@ function admin(action, arg) {
     });
   });
 }
+
+var people = [];
+
+function showUsers() {
+  var q = $("find").value.toLowerCase(), n = 0;
+  $("users").innerHTML = "";
+  people.forEach(function (u) {
+    if (u.name.toLowerCase().indexOf(q) < 0 || ++n > 30) return;
+    var d = row($("users"), u.banned ? "Banned" : "Active", u.name);
+    var box = document.createElement("div"), sure = false;
+    box.className = "panel hide";
+    button(d, "Edit", function () { box.className = box.className === "panel" ? "panel hide" : "panel"; });
+    function field(hint, label, action) {
+      var input = document.createElement("input");
+      input.placeholder = hint;
+      box.appendChild(input);
+      button(box, label, function () { admin(action, u.id + ":" + input.value); });
+    }
+    function act(label, action) {
+      button(box, label, function () { admin(action, String(u.id)); });
+    }
+    field("New name", "Save name", "rename");
+    field("New PIN", "Set PIN", "pin");
+    act(u.banned ? "Unban" : "Ban", u.banned ? "unban" : "ban");
+    act("Ban device", "bandev");
+    act("Ban IP", "banip");
+    act("Ban network", "bannet");
+    button(box, "Delete account", function () {
+      if (!sure) { sure = true; return note("Tap Delete account again to remove " + u.name + " and their messages."); }
+      admin("deluser", String(u.id));
+    });
+    d.appendChild(box);
+  });
+  if (!n) row($("users"), "", "No accounts found.");
+  if (n > 30) row($("users"), "", "Showing 30. Search to narrow the list.");
+}
+$("findBtn").onclick = showUsers;
 
 $("joinBtn").onclick = function () {
   note("Joining...");
