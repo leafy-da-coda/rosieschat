@@ -64,9 +64,12 @@ small{font-size:15px}
 
 <div id="admin" class="hide">
   <button id="backBtn">Back</button>
-  <label for="apass">Admin password</label><input id="apass" type="password">
-  <button class="main" id="openBtn">Open admin</button>
+  <div id="lockbox">
+    <label for="apass">Admin password</label><input id="apass" type="password">
+    <button class="main" id="openBtn">Open admin</button>
+  </div>
   <div id="tools" class="hide">
+    <button id="forgetBtn">Lock admin and forget password</button>
     <h2>Accounts</h2>
     <input id="find" placeholder="Search by name"><button id="findBtn">Search</button>
     <div id="users"></div>
@@ -217,6 +220,9 @@ function admin(action, arg) {
   call("kc_admin", { p_pass: adminPass, p_action: action, p_arg: arg || "" }, function (r) {
     note(action === "list" ? "" : "Done.");
     $("tools").className = "";
+    $("lockbox").className = "hide";
+    $("apass").value = "";
+    try { localStorage.setItem("kc_admin", adminPass); } catch (e) {}
     $("amsgs").innerHTML = "";
     people = r.users;
     showUsers();
@@ -304,14 +310,26 @@ $("quitBtn").onclick = function () {
   if (!quitting) { quitting = true; return note("Press Leave chat again to confirm."); }
   group("leave", "");
 };
-$("leaveBtn").onclick = leave;
-$("toAdmin").onclick = function () { show("admin"); };
-$("chatAdmin").onclick = function () { show("admin"); };
+$("leaveBtn").onclick = function () { forget(); leave(); };
+function openAdmin() {
+  show("admin");
+  if (!adminPass) {
+    try { adminPass = localStorage.getItem("kc_admin") || ""; } catch (e) {}
+  }
+  if (adminPass) admin("list");
+}
+function forget() {
+  adminPass = "";
+  try { localStorage.removeItem("kc_admin"); } catch (e) {}
+  $("tools").className = "hide";
+  $("lockbox").className = "";
+}
+$("toAdmin").onclick = openAdmin;
+$("chatAdmin").onclick = openAdmin;
+$("forgetBtn").onclick = function () { forget(); note("Admin locked."); };
 $("openBtn").onclick = function () { adminPass = $("apass").value; admin("list"); };
 $("backBtn").onclick = function () {
-  adminPass = "";
   $("apass").value = "";
-  $("tools").className = "hide";
   if (token) enter(); else show("join");
 };
 $("clearBtn").onclick = function () {
